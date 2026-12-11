@@ -5,10 +5,13 @@ from app.config import get_settings
 
 settings = get_settings()
 
-# Render / Heroku sometimes provide postgres:// which SQLAlchemy 2.0 rejects
+# Render provides postgres:// or postgresql://; SQLAlchemy 2.1+ defaults postgresql://
+# to psycopg (v3), so rewrite plain PostgreSQL URLs to use psycopg2-binary.
 _db_url = settings.DATABASE_URL
 if _db_url.startswith("postgres://"):
-    _db_url = _db_url.replace("postgres://", "postgresql://", 1)
+    _db_url = _db_url.replace("postgres://", "postgresql+psycopg2://", 1)
+elif _db_url.startswith("postgresql://"):
+    _db_url = _db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 # SQLite needs check_same_thread=False for multi-threaded FastAPI usage
 connect_args = {"check_same_thread": False} if _db_url.startswith("sqlite") else {}
