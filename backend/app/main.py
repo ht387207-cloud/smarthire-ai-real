@@ -69,14 +69,22 @@ app = FastAPI(
 
 # CORS Configuration
 # In production, FRONTEND_URL may be a single Vercel URL or comma-separated list of origins.
-_allowed_origins: list[str] = [
-    origin.strip().rstrip("/")
-    for origin in (settings.FRONTEND_URL or "").split(",")
-    if origin.strip()
-]
-_allow_origin_regex: str | None = None
+_allowed_origins: list[str] = []
+for raw_origin in (settings.FRONTEND_URL or "").split(","):
+    cleaned = raw_origin.strip().strip('"').strip("'").rstrip("/")
+    if not cleaned:
+        continue
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = f"https://{cleaned}"
+    _allowed_origins.append(cleaned)
 
-if settings.ENVIRONMENT != "production":
+_allow_origin_regex: str | None = None
+if settings.ENVIRONMENT == "production":
+    # Always allow this project's Vercel production & preview deployments cleanly
+    if "https://smarthire-ai-real.vercel.app" not in _allowed_origins:
+        _allowed_origins.append("https://smarthire-ai-real.vercel.app")
+    _allow_origin_regex = r"https://smarthire-ai-real(-[a-z0-9-]+)*\.vercel\.app"
+else:
     # Development: allow all localhost/127.0.0.1 ports via regex
     _allow_origin_regex = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
 
