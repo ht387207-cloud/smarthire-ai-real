@@ -1,12 +1,12 @@
 databases:
-  - name: smarthire-postgres
+  - name: smarthire-db-ht387
     plan: free
     databaseName: smarthire_db
     user: smarthire
 
 services:
   - type: web
-    name: smarthire-ai-backend
+    name: smarthire-ai-api-ht387
     runtime: python
     rootDir: backend
     plan: free
@@ -18,7 +18,7 @@ services:
         value: "3.12.8"
       - key: DATABASE_URL
         fromDatabase:
-          name: smarthire-postgres
+          name: smarthire-db-ht387
           property: connectionString
       - key: SECRET_KEY
         generateValue: true
