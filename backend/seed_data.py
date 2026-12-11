@@ -867,6 +867,9 @@ SAMPLE_JOBS = [
 
 def seed_database():
     """Seed sample recruiter, candidate, company, and 26 diverse job postings."""
+    # Ensure all model tables exist before seeding (critical on fresh Render PostgreSQL)
+    import app.models  # noqa: F401
+    Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         # 1. Create or retrieve sample company
