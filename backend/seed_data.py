@@ -888,7 +888,7 @@ def seed_database():
             )
             db.add(company)
             db.flush()
-            print("✓ Created sample company: TechVision Inc")
+            print("[OK] Created sample company: TechVision Inc")
 
         # 2. Create or retrieve sample recruiter
         recruiter_email = "recruiter@demo.com"
@@ -914,7 +914,7 @@ def seed_database():
                 bio="Passionate about connecting exceptional engineering and product talent with transformative teams.",
             )
             db.add(recruiter_profile)
-            print(f"✓ Created sample recruiter: {recruiter_email} / Demo@1234")
+            print(f"[OK] Created sample recruiter: {recruiter_email} / Demo@1234")
 
         # 3. Create or retrieve sample job seeker
         seeker_email = "seeker@demo.com"
@@ -986,7 +986,7 @@ def seed_database():
                 profile_completion_pct=90,
             )
             db.add(seeker_profile)
-            print(f"✓ Created sample job seeker: {seeker_email} / Demo@1234")
+            print(f"[OK] Created sample job seeker: {seeker_email} / Demo@1234")
 
         # 4. Insert sample jobs
         future_deadline = date.today() + timedelta(days=60)
@@ -1038,7 +1038,7 @@ def seed_database():
             inserted_jobs += 1
 
         db.commit()
-        print(f"✓ Seed complete: {inserted_jobs} sample jobs successfully populated.")
+        print(f"[OK] Seed complete: {inserted_jobs} sample jobs successfully populated.")
 
     except Exception as e:
         db.rollback()
