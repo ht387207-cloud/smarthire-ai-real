@@ -5,11 +5,23 @@ from pydantic import BaseModel, EmailStr, Field
 from app.models.user import UserRole
 
 
+class SendOTPRequest(BaseModel):
+    email: EmailStr
+
+
+class SendOTPResponse(BaseModel):
+    message: str
+    delivery: str  # "email" or "preview"
+    dev_otp: Optional[str] = None
+
+
 class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=6, description="Password at least 6 characters")
     role: UserRole = UserRole.job_seeker
     full_name: str = Field(..., min_length=1, max_length=255)
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit email verification OTP")
+    company_name: Optional[str] = None
 
 
 class UserLogin(BaseModel):

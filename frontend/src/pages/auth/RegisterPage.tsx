@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { sendOtp } from '@/api/auth'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import {
@@ -11,11 +12,14 @@ import {
   Lock,
   User,
   ArrowRight,
+  ArrowLeft,
   Eye,
   EyeOff,
   Briefcase,
+  ShieldCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import toast from 'react-hot-toast'
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth()
@@ -31,6 +35,10 @@ export const RegisterPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [step, setStep] = useState<'details' | 'otp'>('details')
+  const [otp, setOtp] = useState('')
+  const [otpNotice, setOtpNotice] = useState<string | null>(null)
+  const [devOtpPreview, setDevOtpPreview] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -51,9 +59,11 @@ export const RegisterPage: React.FC = () => {
 
   const strength = calculatePasswordStrength(password)
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
     setError(null)
+    setOtpNotice(null)
+    setDevOtpPreview(null)
 
     if (!fullName.trim() || !email.trim() || !password) {
       setError('Please fill in all required fields.')
@@ -77,11 +87,39 @@ export const RegisterPage: React.FC = () => {
 
     setIsLoading(true)
     try {
+      const res = await sendOtp(email.trim())
+      setOtpNotice(res.message)
+      setDevOtpPreview(res.dev_otp || null)
+      setStep('otp')
+      toast.success(res.delivery === 'email' ? 'Verification OTP sent to your email!' : 'Verification OTP generated!')
+    } catch (err: any) {
+      setError(err.message || 'Could not send OTP. Please use a valid real email address.')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (step === 'details') {
+      await handleSendOtp()
+      return
+    }
+
+    setError(null)
+    if (otp.trim().length !== 6) {
+      setError('Please enter the 6-digit verification OTP.')
+      return
+    }
+
+    setIsLoading(true)
+    try {
       const user = await register({
         full_name: fullName.trim(),
         email: email.trim(),
         password,
         role,
+        otp: otp.trim(),
         company_name: role === 'recruiter' ? companyName.trim() : undefined,
       })
 
@@ -91,7 +129,7 @@ export const RegisterPage: React.FC = () => {
         navigate('/seeker/dashboard')
       }
     } catch (err: any) {
-      setError(err.message || 'Registration failed. Please check details.')
+      setError(err.message || 'OTP verification or registration failed.')
     } finally {
       setIsLoading(false)
     }
@@ -183,90 +221,151 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <Input
-              label="Full Name"
-              placeholder="e.g. Sarah Jenkins"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              leftIcon={<User className="h-4 w-4 text-slate-400" />}
-            />
+            {step === 'details' ? (
+              <>
+                <Input
+                  label="Full Name"
+                  placeholder="e.g. Sarah Jenkins"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  leftIcon={<User className="h-4 w-4 text-slate-400" />}
+                />
 
-            {role === 'recruiter' && (
-              <Input
-                label="Company / Organization Name"
-                placeholder="e.g. Acme Technologies Inc."
-                required
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                leftIcon={<Briefcase className="h-4 w-4 text-slate-400" />}
-              />
-            )}
+                {role === 'recruiter' && (
+                  <Input
+                    label="Company / Organization Name"
+                    placeholder="e.g. Acme Technologies Inc."
+                    required
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    leftIcon={<Briefcase className="h-4 w-4 text-slate-400" />}
+                  />
+                )}
 
-            <Input
-              label="Email Address"
-              type="email"
-              placeholder="sarah@example.com"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              leftIcon={<Mail className="h-4 w-4 text-slate-400" />}
-            />
+                <Input
+                  label="Email Address"
+                  type="email"
+                  placeholder="name@gmail.com"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  leftIcon={<Mail className="h-4 w-4 text-slate-400" />}
+                />
 
-            <div className="space-y-1.5">
-              <Input
-                label="Create Password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="At least 6 characters"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                leftIcon={<Lock className="h-4 w-4 text-slate-400" />}
-                rightIcon={
+                <div className="space-y-1.5">
+                  <Input
+                    label="Create Password"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="At least 6 characters"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    leftIcon={<Lock className="h-4 w-4 text-slate-400" />}
+                    rightIcon={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="text-slate-400 hover:text-slate-600 focus:outline-none"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    }
+                  />
+                  {/* Password strength indicator */}
+                  {password && (
+                    <div className="space-y-1 pt-1">
+                      <div className="flex justify-between items-center text-[10px] font-semibold text-slate-500">
+                        <span>Password Strength:</span>
+                        <span className="text-slate-700">{strength.label}</span>
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={cn('h-full transition-all duration-300', strength.color)}
+                          style={{ width: `${strength.score}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <Input
+                  label="Confirm Password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Re-enter password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  leftIcon={<Lock className="h-4 w-4 text-slate-400" />}
+                />
+
+                <Button
+                  type="submit"
+                  className="w-full mt-4"
+                  isLoading={isLoading}
+                  rightIcon={<ArrowRight className="h-4 w-4" />}
+                >
+                  Send Verification OTP
+                </Button>
+              </>
+            ) : (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-bold text-blue-900">
+                    <ShieldCheck className="h-4 w-4 text-blue-600" />
+                    <span>Verify Email: {email.trim()}</span>
+                  </div>
+                  <p className="text-xs text-blue-800">{otpNotice}</p>
+                  {devOtpPreview && (
+                    <p className="text-xs font-mono font-bold text-amber-900 bg-amber-100 border border-amber-200 rounded-lg px-3 py-1.5 mt-2">
+                      Preview OTP (SMTP not configured on server): {devOtpPreview}
+                    </p>
+                  )}
+                </div>
+
+                <Input
+                  label="Enter 6-Digit OTP"
+                  placeholder="123456"
+                  maxLength={6}
+                  required
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  leftIcon={<ShieldCheck className="h-4 w-4 text-slate-400" />}
+                />
+
+                <Button
+                  type="submit"
+                  className="w-full"
+                  isLoading={isLoading}
+                  rightIcon={<ArrowRight className="h-4 w-4" />}
+                >
+                  Verify OTP & Create Account
+                </Button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="text-slate-400 hover:text-slate-600 focus:outline-none"
+                    onClick={() => {
+                      setStep('details')
+                      setOtp('')
+                      setError(null)
+                    }}
+                    className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 font-medium"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Change Email
                   </button>
-                }
-              />
-              {/* Password strength indicator */}
-              {password && (
-                <div className="space-y-1 pt-1">
-                  <div className="flex justify-between items-center text-[10px] font-semibold text-slate-500">
-                    <span>Password Strength:</span>
-                    <span className="text-slate-700">{strength.label}</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className={cn('h-full transition-all duration-300', strength.color)}
-                      style={{ width: `${strength.score}%` }}
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handleSendOtp()}
+                    className="text-blue-600 hover:text-blue-800 font-semibold"
+                  >
+                    Resend OTP
+                  </button>
                 </div>
-              )}
-            </div>
-
-            <Input
-              label="Confirm Password"
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Re-enter password"
-              required
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              leftIcon={<Lock className="h-4 w-4 text-slate-400" />}
-            />
-
-            <Button
-              type="submit"
-              className="w-full mt-4"
-              isLoading={isLoading}
-              rightIcon={<ArrowRight className="h-4 w-4" />}
-            >
-              Complete Registration
-            </Button>
+              </div>
+            )}
           </form>
 
           <div className="text-center pt-2 text-xs text-slate-500">

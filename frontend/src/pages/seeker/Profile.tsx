@@ -25,6 +25,7 @@ import {
   Globe,
   Sliders,
   Plus,
+  Pencil,
   Trash2,
   Camera,
   CheckCircle2,
@@ -32,6 +33,114 @@ import {
 } from 'lucide-react'
 import { calculateProfileCompletion } from '@/lib/utils'
 import toast from 'react-hot-toast'
+
+function normalizeProfileFromApi(data: any): JobSeekerProfile {
+  const rawExp = Array.isArray(data?.work_experience)
+    ? data.work_experience
+    : Array.isArray(data?.experience)
+    ? data.experience
+    : []
+  const experience: ExperienceItem[] = rawExp.map((item: any, idx: number) => ({
+    id: item.id || `exp-${idx}-${item.company || ''}`,
+    company: item.company || '',
+    position: item.position || item.title || '',
+    location: item.location || '',
+    start_date: item.start_date || '',
+    end_date: item.end_date || (item.current ? 'Present' : ''),
+    is_current: Boolean(item.is_current ?? item.current),
+    description: item.description || '',
+  }))
+
+  const rawEdu = Array.isArray(data?.education) ? data.education : []
+  const education: EducationItem[] = rawEdu.map((item: any, idx: number) => ({
+    id: item.id || `edu-${idx}-${item.institution || ''}`,
+    institution: item.institution || '',
+    degree: item.degree || '',
+    field_of_study: item.field_of_study || item.field || '',
+    start_year: item.start_year ? String(item.start_year) : '',
+    end_year: item.end_year ? String(item.end_year) : '',
+  }))
+
+  const rawProj = Array.isArray(data?.projects) ? data.projects : []
+  const projects: ProjectItem[] = rawProj.map((item: any, idx: number) => ({
+    id: item.id || `proj-${idx}-${item.name || item.title || ''}`,
+    title: item.title || item.name || '',
+    description: item.description || '',
+    url: item.url || item.github_url || '',
+    technologies: Array.isArray(item.technologies) ? item.technologies : [],
+  }))
+
+  const rawCert = Array.isArray(data?.certifications) ? data.certifications : []
+  const certifications: CertificationItem[] = rawCert.map((item: any, idx: number) => ({
+    id: item.id || `cert-${idx}-${item.name || ''}`,
+    name: item.name || '',
+    issuer: item.issuer || '',
+    issue_date: item.issue_date || (item.year ? String(item.year) : ''),
+    credential_url: item.credential_url || item.url || '',
+  }))
+
+  return {
+    ...data,
+    skills: Array.isArray(data?.skills) ? data.skills : [],
+    education,
+    experience,
+    projects,
+    certifications,
+  }
+}
+
+function buildProfileUpdatePayload(p: JobSeekerProfile): Record<string, any> {
+  return {
+    full_name: p.full_name,
+    headline: p.headline,
+    bio: p.bio,
+    phone: p.phone,
+    location: p.location,
+    desired_job_title: p.desired_job_title,
+    skills: p.skills,
+    linkedin_url: p.linkedin_url,
+    github_url: p.github_url,
+    portfolio_url: p.portfolio_url,
+    expected_salary_min: p.expected_salary_min,
+    expected_salary_max: p.expected_salary_max,
+    // Backend stores work_experience / education / projects / certifications
+    work_experience: p.experience.map((e) => ({
+      id: e.id,
+      company: e.company,
+      title: e.position,
+      position: e.position,
+      location: e.location || '',
+      start_date: e.start_date || '',
+      end_date: e.end_date || '',
+      current: (e.end_date || '').toLowerCase() === 'present',
+      description: e.description || '',
+    })),
+    education: p.education.map((e) => ({
+      id: e.id,
+      institution: e.institution,
+      degree: e.degree,
+      field: e.field_of_study,
+      field_of_study: e.field_of_study,
+      start_year: e.start_year,
+      end_year: e.end_year,
+    })),
+    projects: p.projects.map((pr) => ({
+      id: pr.id,
+      name: pr.title,
+      title: pr.title,
+      description: pr.description,
+      url: pr.url,
+      technologies: pr.technologies || [],
+    })),
+    certifications: p.certifications.map((c) => ({
+      id: c.id,
+      name: c.name,
+      issuer: c.issuer,
+      issue_date: c.issue_date,
+      credential_url: c.credential_url,
+    })),
+  }
+}
 
 export const Profile: React.FC = () => {
   const [profile, setProfile] = useState<JobSeekerProfile | null>(null)
@@ -58,32 +167,10 @@ export const Profile: React.FC = () => {
     const fetchProfileData = async () => {
       setIsLoading(true)
       try {
-        const data = (await getProfile()) as JobSeekerProfile
-        setProfile({
-          ...data,
-          skills: data.skills || [],
-          education: data.education || [],
-          experience: data.experience || [],
-          projects: data.projects || [],
-          certifications: data.certifications || [],
-        })
+        const data = await getProfile()
+        setProfile(normalizeProfileFromApi(data))
       } catch {
-        // Fallback default
-        setProfile({
-          id: '1',
-          user_id: '1',
-          full_name: 'Alex Johnson',
-          headline: 'Full Stack Software Engineer',
-          bio: 'Passionate software developer with 4+ years of experience building modern web applications.',
-          phone: '+1 (555) 019-2834',
-          location: 'San Francisco, CA',
-          skills: ['React', 'TypeScript', 'Node.js', 'PostgreSQL', 'Tailwind CSS'],
-          education: [],
-          experience: [],
-          projects: [],
-          certifications: [],
-          created_at: new Date().toISOString(),
-        })
+        toast.error('Failed to load your profile.')
       } finally {
         setIsLoading(false)
       }
@@ -91,20 +178,23 @@ export const Profile: React.FC = () => {
     fetchProfileData()
   }, [])
 
-  const handleSave = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault()
-    if (!profile) return
-
+  const persistProfile = async (nextProfile: JobSeekerProfile, successMessage = 'Profile changes saved!') => {
     setIsSaving(true)
     try {
-      const updated = (await updateProfile(profile)) as JobSeekerProfile
-      setProfile(updated)
-      toast.success('Profile changes successfully saved!')
+      const updated = await updateProfile(buildProfileUpdatePayload(nextProfile) as any)
+      setProfile(normalizeProfileFromApi(updated))
+      toast.success(successMessage)
     } catch (err: any) {
       toast.error(err.message || 'Failed to update profile.')
     } finally {
       setIsSaving(false)
     }
+  }
+
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!profile) return
+    await persistProfile(profile)
   }
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -146,29 +236,31 @@ export const Profile: React.FC = () => {
   }
 
   // Education Helpers
-  const handleSaveEducation = () => {
+  const handleSaveEducation = async () => {
     if (!eduForm.institution || !eduForm.degree || !profile) return
     const newItem: EducationItem = {
-      id: eduForm.id || Math.random().toString(),
+      id: eduForm.id || `edu-${Date.now()}`,
       institution: eduForm.institution,
       degree: eduForm.degree,
       field_of_study: eduForm.field_of_study || '',
       start_year: eduForm.start_year || '',
       end_year: eduForm.end_year || '',
     }
-    setProfile({
-      ...profile,
-      education: [...profile.education.filter((e) => e.id !== newItem.id), newItem],
-    })
+    const nextEducation = eduForm.id
+      ? profile.education.map((e) => (e.id === eduForm.id ? newItem : e))
+      : [...profile.education, newItem]
+    const nextProfile = { ...profile, education: nextEducation }
+    setProfile(nextProfile)
     setIsEduModalOpen(false)
     setEduForm({})
+    await persistProfile(nextProfile, 'Education saved!')
   }
 
   // Experience Helpers
-  const handleSaveExperience = () => {
+  const handleSaveExperience = async () => {
     if (!expForm.company || !expForm.position || !profile) return
     const newItem: ExperienceItem = {
-      id: expForm.id || Math.random().toString(),
+      id: expForm.id || `exp-${Date.now()}`,
       company: expForm.company,
       position: expForm.position,
       location: expForm.location || '',
@@ -176,48 +268,54 @@ export const Profile: React.FC = () => {
       end_date: expForm.end_date || '',
       description: expForm.description || '',
     }
-    setProfile({
-      ...profile,
-      experience: [...profile.experience.filter((e) => e.id !== newItem.id), newItem],
-    })
+    const nextExperience = expForm.id
+      ? profile.experience.map((e) => (e.id === expForm.id ? newItem : e))
+      : [...profile.experience, newItem]
+    const nextProfile = { ...profile, experience: nextExperience }
+    setProfile(nextProfile)
     setIsExpModalOpen(false)
     setExpForm({})
+    await persistProfile(nextProfile, 'Work experience updated!')
   }
 
   // Project Helpers
-  const handleSaveProject = () => {
+  const handleSaveProject = async () => {
     if (!projForm.title || !profile) return
     const newItem: ProjectItem = {
-      id: projForm.id || Math.random().toString(),
+      id: projForm.id || `proj-${Date.now()}`,
       title: projForm.title,
       description: projForm.description || '',
       url: projForm.url || '',
       technologies: projForm.technologies || [],
     }
-    setProfile({
-      ...profile,
-      projects: [...profile.projects.filter((p) => p.id !== newItem.id), newItem],
-    })
+    const nextProjects = projForm.id
+      ? profile.projects.map((p) => (p.id === projForm.id ? newItem : p))
+      : [...profile.projects, newItem]
+    const nextProfile = { ...profile, projects: nextProjects }
+    setProfile(nextProfile)
     setIsProjModalOpen(false)
     setProjForm({ technologies: [] })
+    await persistProfile(nextProfile, 'Project saved!')
   }
 
   // Certification Helpers
-  const handleSaveCertification = () => {
+  const handleSaveCertification = async () => {
     if (!certForm.name || !profile) return
     const newItem: CertificationItem = {
-      id: certForm.id || Math.random().toString(),
+      id: certForm.id || `cert-${Date.now()}`,
       name: certForm.name,
       issuer: certForm.issuer || '',
       issue_date: certForm.issue_date || '',
       credential_url: certForm.credential_url || '',
     }
-    setProfile({
-      ...profile,
-      certifications: [...profile.certifications.filter((c) => c.id !== newItem.id), newItem],
-    })
+    const nextCerts = certForm.id
+      ? profile.certifications.map((c) => (c.id === certForm.id ? newItem : c))
+      : [...profile.certifications, newItem]
+    const nextProfile = { ...profile, certifications: nextCerts }
+    setProfile(nextProfile)
     setIsCertModalOpen(false)
     setCertForm({})
+    await persistProfile(nextProfile, 'Certification saved!')
   }
 
   const completion = calculateProfileCompletion(profile)
@@ -408,18 +506,34 @@ export const Profile: React.FC = () => {
                               </p>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setProfile({
-                                ...profile,
-                                experience: profile.experience.filter((e) => e.id !== exp.id),
-                              })
-                            }
-                            className="text-slate-400 hover:text-rose-600 p-1"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-start gap-1">
+                            <button
+                              type="button"
+                              aria-label="Edit position"
+                              onClick={() => {
+                                setExpForm(exp)
+                                setIsExpModalOpen(true)
+                              }}
+                              className="text-slate-400 hover:text-blue-600 p-1"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Delete position"
+                              onClick={() => {
+                                const nextProfile = {
+                                  ...profile,
+                                  experience: profile.experience.filter((e) => e.id !== exp.id),
+                                }
+                                setProfile(nextProfile)
+                                persistProfile(nextProfile, 'Work experience removed!')
+                              }}
+                              className="text-slate-400 hover:text-rose-600 p-1"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -721,7 +835,7 @@ export const Profile: React.FC = () => {
         <Modal
           isOpen={isExpModalOpen}
           onClose={() => setIsExpModalOpen(false)}
-          title="Add Work Experience"
+          title={expForm.id ? 'Edit Work Experience' : 'Add Work Experience'}
         >
           <div className="space-y-4">
             <Input

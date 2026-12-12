@@ -13,9 +13,9 @@ export async function updateProfile(
 
 export async function uploadAvatar(file: File): Promise<{ avatar_url: string }> {
   const formData = new FormData()
-  formData.append('avatar', file)
+  formData.append('file', file, file.name)
   return apiClient.post('/users/avatar', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': undefined as unknown as string },
   })
 }
 

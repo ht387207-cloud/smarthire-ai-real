@@ -122,11 +122,11 @@ class ResumeValidator:
         words = re.findall(r"\b[a-zA-Z0-9+#.-]+\b", cleaned_text)
         word_count = len(words)
 
-        if word_count < 25:
+        if word_count < 15:
             return ResumeValidationResult(
                 is_valid=False,
                 status="too_short",
-                message="Document content is too short (fewer than 25 words). Please upload a complete resume.",
+                message="Document content is too short (fewer than 15 words). Please upload a complete resume.",
                 extracted_text=cleaned_text,
                 word_count=word_count,
                 classification_score=0,
@@ -210,6 +210,11 @@ class ResumeValidator:
 
                     for page_idx, page in enumerate(pdf.pages):
                         page_text = page.extract_text()
+                        if not page_text or not page_text.strip():
+                            # Fallback for PDFs with custom text positioning
+                            words = page.extract_words()
+                            if words:
+                                page_text = " ".join(w.get("text", "") for w in words)
                         if page_text:
                             text_parts.append(page_text)
 

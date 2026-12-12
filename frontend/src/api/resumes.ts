@@ -15,9 +15,12 @@ export async function uploadResume(
   onUploadProgress?: (progressEvent: any) => void
 ): Promise<UploadResumeResponse> {
   const formData = new FormData()
-  formData.append('file', file)
+  formData.append('file', file, file.name)
+  // Clear default application/json header so Axios/browser sets multipart boundary automatically.
+  // Use 90s timeout to allow Render free-tier cold start + PDF parsing + Gemini verification.
   return apiClient.post('/resumes/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': undefined as unknown as string },
+    timeout: 90000,
     onUploadProgress,
   })
 }

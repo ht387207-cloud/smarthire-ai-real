@@ -61,6 +61,7 @@ export interface JobSeekerProfile {
   bio?: string
   location?: string
   current_title?: string
+  desired_job_title?: string
   years_of_experience?: number
   skills: string[]
   target_roles?: string[]

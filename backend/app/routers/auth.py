@@ -1,13 +1,15 @@
 from datetime import datetime, timedelta
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
-from app.models.user import User, UserRole
-from app.models.profile import JobSeekerProfile, RecruiterProfile
+from app.models.user import User, UserRole, EmailOTP
+from app.models.profile import Company, JobSeekerProfile, RecruiterProfile
 from app.schemas.auth import (
+    SendOTPRequest,
+    SendOTPResponse,
     UserRegister,
     UserLogin,
     UserOut,
@@ -16,6 +18,12 @@ from app.schemas.auth import (
     ForgotPassword,
     ResetPassword,
     MessageResponse,
+)
+from app.services.email_service import (
+    validate_real_email,
+    generate_otp_code,
+    hash_otp,
+    send_otp_email,
 )
 from app.services.auth_service import (
     hash_password,
@@ -32,10 +40,53 @@ settings = get_settings()
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@router.post("/send-otp", response_model=SendOTPResponse)
+def send_registration_otp(data: SendOTPRequest, db: Session = Depends(get_db)):
+    """Validate email domain and send a 6-digit registration verification OTP."""
+    norm_email = data.email.lower().strip()
+
+    is_real, reason = validate_real_email(norm_email)
+    if not is_real:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=reason)
+
+    existing_user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A user with this email address already exists.",
+        )
+
+    otp_code = generate_otp_code()
+    db.execute(delete(EmailOTP).where(EmailOTP.email == norm_email))
+    db.add(
+        EmailOTP(
+            email=norm_email,
+            otp_hash=hash_otp(norm_email, otp_code),
+            attempts=0,
+            expires_at=datetime.utcnow() + timedelta(minutes=10),
+        )
+    )
+    db.commit()
+
+    sent, status_msg = send_otp_email(norm_email, otp_code)
+    if sent:
+        return SendOTPResponse(message=status_msg, delivery="email")
+
+    return SendOTPResponse(
+        message="SMTP email is not configured on this server; enter the preview OTP below to verify.",
+        delivery="preview",
+        dev_otp=otp_code,
+    )
+
+
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
 def register(data: UserRegister, db: Session = Depends(get_db)):
-    """Register a new job seeker or recruiter and create an initial profile stub."""
+    """Verify real email + 6-digit OTP and register a new job seeker or recruiter."""
     norm_email = data.email.lower().strip()
+
+    is_real, reason = validate_real_email(norm_email)
+    if not is_real:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=reason)
 
     stmt = select(User).where(User.email == norm_email)
     existing_user = db.execute(stmt).scalar_one_or_none()
@@ -45,12 +96,39 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
             detail="A user with this email address already exists.",
         )
 
+    # Verify 6-digit OTP
+    otp_row = db.execute(
+        select(EmailOTP).where(EmailOTP.email == norm_email).order_by(EmailOTP.created_at.desc())
+    ).scalar_one_or_none()
+
+    if not otp_row or otp_row.expires_at < datetime.utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OTP expired or not requested. Please request a new verification OTP.",
+        )
+
+    if otp_row.attempts >= 5:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many invalid OTP attempts. Please request a new OTP.",
+        )
+
+    if otp_row.otp_hash != hash_otp(norm_email, data.otp):
+        otp_row.attempts += 1
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 6-digit OTP code. Please check and try again.",
+        )
+
+    db.execute(delete(EmailOTP).where(EmailOTP.email == norm_email))
+
     new_user = User(
         email=norm_email,
         hashed_password=hash_password(data.password),
         role=data.role,
         is_active=True,
-        is_verified=False,
+        is_verified=True,
     )
     db.add(new_user)
     db.flush()
@@ -62,6 +140,7 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
             skills=[],
             education=[],
             work_experience=[],
+            internships=[],
             projects=[],
             certifications=[],
             preferred_locations=[],
@@ -69,9 +148,19 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
         )
         db.add(seeker_profile)
     elif data.role == UserRole.recruiter:
+        company_id = None
+        if data.company_name and data.company_name.strip():
+            cname = data.company_name.strip()
+            comp = db.execute(select(Company).where(Company.name == cname)).scalar_one_or_none()
+            if not comp:
+                comp = Company(name=cname)
+                db.add(comp)
+                db.flush()
+            company_id = comp.id
         recruiter_profile = RecruiterProfile(
             user_id=new_user.id,
             full_name=data.full_name.strip(),
+            company_id=company_id,
         )
         db.add(recruiter_profile)
 

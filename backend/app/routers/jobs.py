@@ -108,22 +108,24 @@ def list_jobs(
     all_matching_jobs = db.execute(query).scalars().all()
     total = len(all_matching_jobs)
 
-    # Calculate match percentage if seeker is authenticated
+    # Calculate match percentage ONLY if seeker has a validated active resume
     matches_dict: Dict[uuid.UUID, float] = {}
     if current_user and current_user.role == UserRole.job_seeker:
-        seeker_profile = db.execute(
-            select(JobSeekerProfile).where(JobSeekerProfile.user_id == current_user.id)
-        ).scalar_one_or_none()
-
         active_resume = db.execute(
-            select(Resume).where(Resume.user_id == current_user.id, Resume.is_active == True)
+            select(Resume).where(
+                Resume.user_id == current_user.id,
+                Resume.is_active == True,
+                Resume.is_validated == True,
+            )
         ).scalar_one_or_none()
 
-        resume_text = active_resume.extracted_text if active_resume else None
-
-        for j in all_matching_jobs:
-            m = job_matcher.calculate_match(seeker_profile, resume_text, j)
-            matches_dict[j.id] = m.match_percentage
+        if active_resume and active_resume.extracted_text:
+            seeker_profile = db.execute(
+                select(JobSeekerProfile).where(JobSeekerProfile.user_id == current_user.id)
+            ).scalar_one_or_none()
+            for j in all_matching_jobs:
+                m = job_matcher.calculate_match(seeker_profile, active_resume.extracted_text, j)
+                matches_dict[j.id] = m.match_percentage
 
     # Sort
     sorted_jobs = job_matcher.sort_jobs(all_matching_jobs, sort_by=sort_by, matches_dict=matches_dict)
@@ -184,15 +186,23 @@ def get_recommended_jobs(
             detail="Job recommendations are only available for job seekers.",
         )
 
+    active_resume = db.execute(
+        select(Resume).where(
+            Resume.user_id == current_user.id,
+            Resume.is_active == True,
+            Resume.is_validated == True,
+        )
+    ).scalar_one_or_none()
+
+    # Do not recommend jobs until the seeker uploads a valid resume
+    if not active_resume or not active_resume.extracted_text:
+        return []
+
     seeker_profile = db.execute(
         select(JobSeekerProfile).where(JobSeekerProfile.user_id == current_user.id)
     ).scalar_one_or_none()
 
-    active_resume = db.execute(
-        select(Resume).where(Resume.user_id == current_user.id, Resume.is_active == True)
-    ).scalar_one_or_none()
-
-    resume_text = active_resume.extracted_text if active_resume else None
+    resume_text = active_resume.extracted_text
 
     jobs_stmt = (
         select(Job)
@@ -502,3 +512,23 @@ def close_job(
     db.refresh(job)
 
     return JobOut.model_validate(job)
+
+
+@router.post("/{job_id}/apply", status_code=status.HTTP_201_CREATED)
+def apply_via_job_route(
+    job_id: uuid.UUID,
+    payload: Dict[str, Any],
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Alias for POST /applications/ supporting /jobs/{job_id}/apply."""
+    from app.routers.applications import apply_to_job
+    from app.schemas.application import ApplicationCreate
+
+    raw_resume_id = payload.get("resume_id")
+    app_payload = ApplicationCreate(
+        job_id=job_id,
+        resume_id=uuid.UUID(str(raw_resume_id)) if raw_resume_id else None,
+        cover_letter=payload.get("cover_letter"),
+    )
+    return apply_to_job(data=app_payload, current_user=current_user, db=db)

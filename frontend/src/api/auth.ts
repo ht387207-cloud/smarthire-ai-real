@@ -7,16 +7,27 @@ export interface LoginResponse {
   user: User
 }
 
+export interface SendOTPResponse {
+  message: string
+  delivery: 'email' | 'preview'
+  dev_otp?: string | null
+}
+
 export interface RegisterPayload {
   email: string
   password: string
   role: 'job_seeker' | 'recruiter'
   full_name: string
+  otp: string
   company_name?: string
 }
 
 export async function login(email: string, password: string): Promise<LoginResponse> {
   return apiClient.post('/auth/login', { email, password })
+}
+
+export async function sendOtp(email: string): Promise<SendOTPResponse> {
+  return apiClient.post('/auth/send-otp', { email })
 }
 
 export async function register(data: RegisterPayload): Promise<LoginResponse> {

@@ -1,4 +1,4 @@
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, EmailOTP
 from app.models.profile import (
     Company,
     JobSeekerProfile,
@@ -31,6 +31,7 @@ from app.models.notification import Notification, NotificationType
 __all__ = [
     "User",
     "UserRole",
+    "EmailOTP",
     "Company",
     "JobSeekerProfile",
     "RecruiterProfile",

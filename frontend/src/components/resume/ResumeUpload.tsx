@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useRef } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { uploadResume, UploadResumeResponse } from '@/api/resumes'
 import { ACCEPTED_FILE_TYPES, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from '@/lib/constants'
@@ -27,7 +27,10 @@ export const ResumeUpload: React.FC<ResumeUploadProps> = ({ onSuccess, className
   const [error, setError] = useState<string | null>(null)
   const [uploadResult, setUploadResult] = useState<UploadResumeResponse | null>(null)
 
-  const handleUpload = async (selectedFile: File) => {
+  const onSuccessRef = useRef(onSuccess)
+  onSuccessRef.current = onSuccess
+
+  const handleUpload = useCallback(async (selectedFile: File) => {
     setIsUploading(true)
     setError(null)
     setUploadProgress(0)
@@ -41,15 +44,15 @@ export const ResumeUpload: React.FC<ResumeUploadProps> = ({ onSuccess, className
       })
 
       setUploadResult(response)
-      if (onSuccess) {
-        onSuccess(response)
+      if (onSuccessRef.current) {
+        onSuccessRef.current(response)
       }
     } catch (err: any) {
       setError(err.message || 'Failed to upload and validate resume. Please try again.')
     } finally {
       setIsUploading(false)
     }
-  }
+  }, [])
 
   const onDrop = useCallback(
     (acceptedFiles: File[], fileRejections: any[]) => {
@@ -70,11 +73,16 @@ export const ResumeUpload: React.FC<ResumeUploadProps> = ({ onSuccess, className
 
       if (acceptedFiles.length > 0) {
         const selected = acceptedFiles[0]
+        const ext = selected.name.split('.').pop()?.toLowerCase()
+        if (ext !== 'pdf' && ext !== 'docx') {
+          setError('Unsupported file format. Please upload a PDF (.pdf) or Word document (.docx).')
+          return
+        }
         setFile(selected)
         handleUpload(selected)
       }
     },
-    [onSuccess]
+    [handleUpload]
   )
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({

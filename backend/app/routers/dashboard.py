@@ -59,9 +59,13 @@ def get_seeker_dashboard_stats(
 
     latest_score = latest_analysis.total_score if latest_analysis else None
 
-    # Check active resume
+    # Check active validated resume
     has_active_res = db.execute(
-        select(Resume).where(Resume.user_id == current_user.id, Resume.is_active == True)
+        select(Resume).where(
+            Resume.user_id == current_user.id,
+            Resume.is_active == True,
+            Resume.is_validated == True,
+        )
     ).scalar_one_or_none() is not None
 
     # Profile completion
@@ -70,10 +74,12 @@ def get_seeker_dashboard_stats(
     ).scalar_one_or_none()
     profile_completion = seeker_profile.profile_completion_pct if seeker_profile else 0
 
-    # Recommended jobs count
-    rec_count = db.execute(
-        select(func.count(Job.id)).where(Job.status == JobStatus.published)
-    ).scalar() or 0
+    # Only count recommended jobs once the seeker has uploaded an active resume
+    rec_count = (
+        db.execute(select(func.count(Job.id)).where(Job.status == JobStatus.published)).scalar() or 0
+        if has_active_res
+        else 0
+    )
 
     return SeekerDashboardStats(
         total_applications=total_apps,

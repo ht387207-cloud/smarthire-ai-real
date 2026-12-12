@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 import enum
-from sqlalchemy import Column, String, Boolean, DateTime, Enum, Uuid
+from sqlalchemy import Column, String, Boolean, DateTime, Enum, Uuid, Integer
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -34,3 +34,14 @@ class User(Base):
     saved_jobs = relationship("SavedJob", back_populates="user", cascade="all, delete-orphan")
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
     posted_jobs = relationship("Job", back_populates="recruiter", cascade="all, delete-orphan")
+
+
+class EmailOTP(Base):
+    __tablename__ = "email_otps"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    email = Column(String(255), index=True, nullable=False)
+    otp_hash = Column(String(128), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

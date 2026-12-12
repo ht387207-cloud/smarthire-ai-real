@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { listJobs, getJob, getRecommendedJobs } from '@/api/jobs'
+import { listResumes } from '@/api/resumes'
 import { saveJob, unsaveJob } from '@/api/saved-jobs'
 import { Job, JobFilterParams } from '@/types'
 import { SeekerLayout } from '@/components/layout/SeekerLayout'
@@ -13,13 +14,15 @@ import { SkeletonCard } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { Sparkles, Filter, Briefcase, ArrowLeft } from 'lucide-react'
+import { Sparkles, Filter, Briefcase, ArrowLeft, Upload } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export const FindJobs: React.FC = () => {
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedJobId = searchParams.get('jobId')
 
+  const [hasResume, setHasResume] = useState<boolean | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [recommendedJobs, setRecommendedJobs] = useState<Job[]>([])
   const [selectedJob, setSelectedJob] = useState<Job | null>(null)
@@ -35,21 +38,30 @@ export const FindJobs: React.FC = () => {
     sort_by: 'latest',
   })
 
-  // Load recommended jobs once
+  // Check if seeker has uploaded a validated resume before showing job matches
   useEffect(() => {
-    const fetchRecommendations = async () => {
+    const checkResumeAndRecs = async () => {
       try {
-        const recs = await getRecommendedJobs(3)
-        setRecommendedJobs(recs)
+        const resumes = await listResumes()
+        const valid = Array.isArray(resumes) && resumes.some((r) => r.is_validated)
+        setHasResume(valid)
+        if (valid) {
+          const recs = await getRecommendedJobs(3)
+          setRecommendedJobs(recs)
+        } else {
+          setIsLoading(false)
+        }
       } catch {
-        // Fallback
+        setHasResume(false)
+        setIsLoading(false)
       }
     }
-    fetchRecommendations()
+    checkResumeAndRecs()
   }, [])
 
-  // Fetch job list when filters or page change
+  // Fetch job list only after confirming seeker has a validated resume
   const fetchJobs = useCallback(async () => {
+    if (hasResume !== true) return
     setIsLoading(true)
     try {
       const response = await listJobs({
@@ -66,7 +78,7 @@ export const FindJobs: React.FC = () => {
     } finally {
       setIsLoading(false)
     }
-  }, [filters, currentPage])
+  }, [filters, currentPage, hasResume])
 
   useEffect(() => {
     fetchJobs()
@@ -138,6 +150,16 @@ export const FindJobs: React.FC = () => {
               <span>Back to Job Search</span>
             </button>
             <JobDetail job={selectedJob} onApplied={() => fetchJobs()} />
+          </div>
+        ) : hasResume === false ? (
+          <div className="p-10 bg-white rounded-2xl border border-slate-200 shadow-sm">
+            <EmptyState
+              icon={<Upload className="h-7 w-7" />}
+              title="Upload Your Resume First"
+              description="Please upload and validate your resume (PDF or DOCX) in the Resume Analyzer before viewing personalized job matches and applying."
+              actionLabel="Upload Resume Now"
+              onAction={() => navigate('/seeker/resume-analyzer')}
+            />
           </div>
         ) : (
           <>

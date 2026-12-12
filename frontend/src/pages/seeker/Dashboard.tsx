@@ -174,7 +174,13 @@ export const SeekerDashboard: React.FC = () => {
             />
             <StatCard
               label="Latest ATS Score"
-              value={stats?.latest_ats_score ? `${stats.latest_ats_score}/100` : latestAnalysis ? `${latestAnalysis.total_score}/100` : '78/100'}
+              value={
+                stats?.latest_ats_score
+                  ? `${stats.latest_ats_score}/100`
+                  : latestAnalysis
+                  ? `${latestAnalysis.total_score}/100`
+                  : '--'
+              }
               icon={<Award className="h-5 w-5" />}
               color="purple"
               description="Resume readiness benchmark"
@@ -285,8 +291,8 @@ export const SeekerDashboard: React.FC = () => {
                     <Award className="h-4 w-4 text-emerald-600" />
                     ATS Optimization
                   </CardTitle>
-                  <Badge variant="success" size="sm">
-                    {latestAnalysis?.total_score || 82}%
+                  <Badge variant={latestAnalysis ? 'success' : 'warning'} size="sm">
+                    {latestAnalysis ? `${latestAnalysis.total_score}%` : 'No Score'}
                   </Badge>
                 </div>
               </CardHeader>

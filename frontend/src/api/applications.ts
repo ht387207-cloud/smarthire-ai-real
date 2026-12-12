@@ -5,7 +5,11 @@ export async function applyForJob(
   jobId: string,
   payload: { resume_id?: string; cover_letter?: string }
 ): Promise<Application> {
-  return apiClient.post(`/jobs/${jobId}/apply`, payload)
+  return apiClient.post('/applications/', {
+    job_id: jobId,
+    resume_id: payload.resume_id,
+    cover_letter: payload.cover_letter,
+  })
 }
 
 export async function getMyApplications(params?: {
@@ -26,5 +30,5 @@ export async function getApplication(id: string): Promise<Application> {
 }
 
 export async function withdrawApplication(id: string): Promise<{ success: boolean; message?: string }> {
-  return apiClient.post(`/applications/${id}/withdraw`)
+  return apiClient.put(`/applications/${id}/withdraw`)
 }
